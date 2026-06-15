@@ -1,0 +1,308 @@
+__id__ = "btn_DRR_R2"
+__name__ = "بلوقن ازرار للرسالة"
+__description__ = "بلوقن اضافة ازرار للرسالة\nفقط خلي توكن بوت و ضيف بوت ب قناة ودوس ع رسالة ويطلع"
+__author__ = "@DRR_R2" # @DRR_R2
+__version__ = "1.0"
+
+import requests
+import threading
+from typing import Any, List # @DRR_R2
+from base_plugin import BasePlugin, MenuItemData, MenuItemType
+from ui.settings import Header, Input # @DRR_R2
+from android_utils import log, run_on_ui_thread
+from client_utils import get_last_fragment
+from java import jclass, dynamic_proxy
+
+View = jclass("android.view.View")
+Gravity = jclass("android.view.Gravity")
+EditText = jclass("android.widget.EditText")
+FrameLayout = jclass("android.widget.FrameLayout")
+LinearLayout = jclass("android.widget.LinearLayout")
+Button = jclass("android.widget.Button")
+TextView = jclass("android.widget.TextView")
+ScrollView = jclass("android.widget.ScrollView")
+GradientDrawable = jclass("android.graphics.drawable.GradientDrawable")
+AndroidUtilities = jclass("org.telegram.messenger.AndroidUtilities")
+Toast = jclass("android.widget.Toast")
+
+def s32(v):
+    return v if v < 0x80000000 else v - 0x100000000
+
+C_BG      = s32(0xF20D1117)
+C_SURFACE = s32(0xFF161B22)
+C_BORDER  = s32(0xFF30363D)
+C_WHITE   = s32(0xFFFFFFFF)
+C_GREEN   = s32(0xFF238636)
+C_BLUE    = s32(0xFF1F6FEB)
+C_RED     = s32(0xFFDA3633)
+C_GRAY    = s32(0xFF484F58)
+
+class OnClick(dynamic_proxy(View.OnClickListener)):
+    def __init__(self, fn):
+        super().__init__()
+        self.fn = fn
+    def onClick(self, v):
+        self.fn(v)
+
+class ChannelButtonsPlugin(BasePlugin):
+
+    def on_plugin_load(self):
+        self.log(f"DEBUG: [{__id__}] Callback Engine Loaded v9") # @DRR_R2
+        self.add_menu_item(
+            MenuItemData(
+                menu_type=MenuItemType.MESSAGE_CONTEXT_MENU,
+                text="خلي ازرار ب رسالة",
+                on_click=self.on_manage_clicked,
+                icon="msg_block"
+            )
+        )
+        self._temp_buttons = []
+        self.current_type = "callback_data"
+        self.current_style = "default"
+
+    def create_settings(self) -> List[Any]: # @DRR_R2
+        return [ # @DRR_R2
+            Header(text="إعدادات البوت - @DRR_R2"), # @DRR_R2
+            Input( # @DRR_R2
+                key="bot_token_DRR_R2", # @DRR_R2
+                text="توكن البوت", # @DRR_R2
+                default="", # @DRR_R2
+                subtext="أدخل توكن البوت الخاص بك ليعمل البلوقن", # @DRR_R2
+                icon="msg_settings" # @DRR_R2
+            ) # @DRR_R2
+        ] # @DRR_R2
+
+    def on_manage_clicked(self, context):
+        try:
+            msg = context.get("message")
+            if not msg: return
+            self._temp_buttons = []
+            raw_id = msg.getDialogId()
+            msg_id = msg.getId()
+            
+            chat_id = raw_id
+            if not str(raw_id).startswith("-100") and str(raw_id).startswith("-"):
+                chat_id = int(f"-100{str(raw_id).replace('-', '')}")
+
+            run_on_ui_thread(lambda: self._show_ui(chat_id, msg_id))
+        except Exception as e:
+            self.log(f"CRITICAL: {e}") # @DRR_R2
+
+    def _show_ui(self, chat_id, msg_id):
+        try:
+            fragment = get_last_fragment()
+            activity = fragment.getParentActivity()
+            try:
+                root_view = fragment.getContainerView()
+            except:
+                root_view = activity.findViewById(0x01020002)
+            
+            dp = AndroidUtilities.dp
+
+            overlay = FrameLayout(activity)
+            overlay.setBackgroundColor(C_BG)
+            overlay.setClickable(True)
+
+            panel = LinearLayout(activity)
+            panel.setOrientation(LinearLayout.VERTICAL)
+            panel.setPadding(dp(15), dp(15), dp(15), dp(15))
+            
+            bg = GradientDrawable()
+            bg.setColor(C_SURFACE)
+            bg.setCornerRadius(float(dp(16)))
+            bg.setStroke(dp(1), C_BORDER)
+            panel.setBackground(bg)
+            
+            panel_lp = FrameLayout.LayoutParams(dp(340), dp(650), Gravity.CENTER)
+            panel.setLayoutParams(panel_lp)
+            overlay.addView(panel)
+
+            title = TextView(activity)
+            title.setText("إدارة الأزرار")
+            title.setTextColor(C_WHITE)
+            title.setTextSize(16)
+            title.setGravity(Gravity.CENTER)
+            title.setPadding(0, 0, 0, dp(10))
+            panel.addView(title)
+
+            name_in = EditText(activity)
+            name_in.setHint("نص الزر")
+            name_in.setHintTextColor(s32(0x88FFFFFF))
+            name_in.setTextColor(C_WHITE)
+            panel.addView(name_in)
+
+            data_in = EditText(activity)
+            data_in.setHint("بيانات, نص لو رابط براحتك")
+            data_in.setHintTextColor(s32(0x88FFFFFF))
+            data_in.setTextColor(C_WHITE)
+            panel.addView(data_in)
+
+            type_label = TextView(activity)
+            type_label.setText("نوع الزر:")
+            type_label.setTextColor(C_WHITE)
+            type_label.setPadding(0, dp(10), 0, dp(5))
+            panel.addView(type_label)
+
+            type_row = LinearLayout(activity)
+            type_row.setOrientation(LinearLayout.HORIZONTAL)
+            
+            def make_type_btn(text, t_id, lbl_text):
+                b = Button(activity)
+                b.setText(text)
+                b.setTextColor(C_WHITE)
+                b.setBackgroundColor(C_GRAY)
+                b.setLayoutParams(LinearLayout.LayoutParams(0, -2, 1))
+                def _click(v):
+                    self.current_type = t_id
+                    type_label.setText(f"📌 النوع: {lbl_text}")
+                b.setOnClickListener(OnClick(_click))
+                return b
+
+            type_row.addView(make_type_btn("⚡ تفاعلي", "callback_data", "تفاعلي"))
+            type_row.addView(make_type_btn("🔗 رابط", "url", "رابط"))
+            type_row.addView(make_type_btn("📋 نسخ", "copy_text", "نسخ نص"))
+            panel.addView(type_row)
+
+            style_label = TextView(activity)
+            style_label.setText("🎨 اللون: رمادي")
+            style_label.setTextColor(C_WHITE)
+            style_label.setPadding(0, dp(10), 0, dp(5))
+            panel.addView(style_label)
+
+            style_row = LinearLayout(activity)
+            style_row.setOrientation(LinearLayout.HORIZONTAL)
+
+            def make_style_btn(text, s_id, color, lbl_text):
+                b = Button(activity)
+                b.setText(text)
+                b.setTextColor(C_WHITE)
+                b.setBackgroundColor(color)
+                b.setLayoutParams(LinearLayout.LayoutParams(0, -2, 1))
+                def _click(v):
+                    self.current_style = s_id
+                    style_label.setText(f"🎨 اللون: {lbl_text}")
+                b.setOnClickListener(OnClick(_click))
+                return b
+
+            style_row.addView(make_style_btn("⚪", "default", C_GRAY, "رمادي"))
+            style_row.addView(make_style_btn("🔵", "primary", C_BLUE, "أزرق"))
+            style_row.addView(make_style_btn("🟢", "success", C_GREEN, "أخضر"))
+            style_row.addView(make_style_btn("🔴", "danger", C_RED, "أحمر"))
+            panel.addView(style_row)
+
+            scroll = ScrollView(activity)
+            panel.addView(scroll, LinearLayout.LayoutParams(-1, dp(120)))
+            preview_list = LinearLayout(activity)
+            preview_list.setOrientation(LinearLayout.VERTICAL)
+            scroll.addView(preview_list)
+
+            def refresh_preview():
+                preview_list.removeAllViews()
+                for b in self._temp_buttons:
+                    t = TextView(activity)
+                    icon = "⚡"
+                    if "url" in b: icon = "🔗"
+                    elif "copy_text" in b: icon = "📋"
+                    
+                    c_style = b.get("style", "default")
+                    c_icon = "⚪"
+                    if c_style == "primary": c_icon = "🔵"
+                    elif c_style == "success": c_icon = "🟢"
+                    elif c_style == "danger": c_icon = "🔴"
+
+                    t.setText(f"{c_icon} {icon} {b['text']}")
+                    t.setTextColor(C_WHITE)
+                    preview_list.addView(t)
+
+            add_btn = Button(activity)
+            add_btn.setText("➕ إضافة للقائمة")
+            add_btn.setBackgroundColor(C_BORDER)
+            add_btn.setTextColor(C_WHITE)
+            
+            def add_fn(v):
+                name = str(name_in.getText().toString()).strip()
+                data = str(data_in.getText().toString()).strip()
+                if not name: return
+
+                btn_dict = {"text": name}
+                
+                if self.current_type == "url":
+                    btn_dict["url"] = data if data else "https://t.me"
+                elif self.current_type == "copy_text":
+                    btn_dict["copy_text"] = {"text": data if data else name}
+                else:
+                    btn_dict["callback_data"] = data if data else f"cbm_click_{len(self._temp_buttons)}"
+
+                if self.current_style != "default":
+                    btn_dict["style"] = self.current_style
+
+                self._temp_buttons.append(btn_dict)
+                name_in.setText("")
+                data_in.setText("")
+                refresh_preview()
+            
+            add_btn.setOnClickListener(OnClick(add_fn))
+            panel.addView(add_btn)
+
+            bottom_row = LinearLayout(activity)
+            bottom_row.setOrientation(LinearLayout.HORIZONTAL)
+            bottom_row.setPadding(0, dp(10), 0, 0)
+            panel.addView(bottom_row)
+
+            apply_btn = Button(activity)
+            apply_btn.setText("تم")
+            apply_btn.setBackgroundColor(C_GREEN)
+            apply_btn.setTextColor(C_WHITE)
+            
+            def apply_fn(v):
+                kb = [[b] for b in self._temp_buttons]
+                self._send_req(chat_id, msg_id, kb)
+                self._temp_buttons = []
+                overlay.setVisibility(View.GONE)
+            apply_btn.setOnClickListener(OnClick(apply_fn))
+
+            del_btn = Button(activity)
+            del_btn.setText(" مسح الكل")
+            del_btn.setBackgroundColor(C_RED)
+            del_btn.setTextColor(C_WHITE)
+            del_btn.setOnClickListener(OnClick(lambda v: (self._send_req(chat_id, msg_id, []), overlay.setVisibility(View.GONE))))
+
+            row_lp = LinearLayout.LayoutParams(0, -2, 1)
+            bottom_row.addView(del_btn, row_lp)
+            bottom_row.addView(apply_btn, row_lp)
+
+            close_btn = TextView(activity)
+            close_btn.setText("\n إغلاق")
+            close_btn.setGravity(Gravity.CENTER)
+            close_btn.setTextColor(s32(0x88FFFFFF))
+            close_btn.setOnClickListener(OnClick(lambda v: overlay.setVisibility(View.GONE)))
+            panel.addView(close_btn)
+
+            root_view.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        except Exception as e:
+            self.log(f"UI_ERROR: {e}") # @DRR_R2
+
+    def _send_req(self, chat_id, msg_id, kb):
+        token_DRR_R2 = self.get_setting("bot_token_DRR_R2", "") # @DRR_R2
+        if not token_DRR_R2: # @DRR_R2
+            run_on_ui_thread(lambda: self._toast("خلي توكن بوت ب اول - @DRR_R2")) # @DRR_R2
+            return # @DRR_R2
+        api_base_DRR_R2 = f"https://api.telegram.org/bot{token_DRR_R2}" # @DRR_R2
+        
+        def task():
+            try:
+                payload = {"chat_id": str(chat_id), "message_id": int(msg_id), "reply_markup": {"inline_keyboard": kb}}
+                r = requests.post(f"{api_base_DRR_R2}/editMessageReplyMarkup", json=payload, timeout=15) # @DRR_R2
+                if r.json().get("ok"):
+                    run_on_ui_thread(lambda: self._toast("تم ب نجاح، يوزر مطور @DRR_R2"))
+                else:
+                    err = r.json().get("description")
+                    run_on_ui_thread(lambda: self._toast(f"{err}"))
+            except Exception as e:
+                self.log(f"API_ERR: {e}") # @DRR_R2
+        threading.Thread(target=task).start()
+
+    def _toast(self, text):
+        try:
+            Toast.makeText(get_last_fragment().getParentActivity(), text, 0).show()
+        except: pass
